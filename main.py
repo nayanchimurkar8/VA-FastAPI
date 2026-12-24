@@ -17,7 +17,7 @@ class Student(BaseModel):
 class StudentUpdate(BaseModel):
     name: str | None = None
     email: str | None = None
-    course: str | None = None
+    course: str | None = None 
 
 
 # Function to connect to MySQL database
@@ -85,7 +85,6 @@ def create_student(student: Student):
     )
 
     cursor.execute(query, values)
-
     connection.commit()
 
     student_id = cursor.lastrowid
