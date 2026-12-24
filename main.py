@@ -1,67 +1,3 @@
-# from fastapi import FastAPI
-# from pydantic import BaseModel
-# from pymongo import MongoClient
-# from bson import ObjectId
-
-# app = FastAPI()
-
-# # Connect to MongoDB
-# client = MongoClient("mongodb://127.0.0.1:27017")
-
-# # Select database
-# db = client["student_db"]
-
-# # Select Collection
-# students_collection=db["students"]
-
-# # Pydantic model for student data
-# class Student(BaseModel):
-#     name: str
-#     email: str
-#     course: str
-
-# @app.get("/")
-# def home():
-#     return {"message": "FastAPI is working!"}
-
-# @app.get("/health")
-# def health():
-#     try:
-#         client.admin.command("ping")
-#         return {"message": "MongoDB connected successfully"}
-#     except Exception as e:
-#         return {"message ": "MongoDB connection failed", "error": str(e)}
-
-# # CREATED POST API
-# @app.post("/students")
-# def add_student(student: Student):
-#     student_data = student.model_dump()
-#     result = students_collection.insert_one(student_data)
-#     return {
-#         "message": "Student added successfully",
-#         "student_id": str(result.inserted_id)
-#     }
-
-# @app.get("/students")
-# def get_students():
-#     students = students_collection.find()  # Get all students
-
-#     result = []  # Create an empty list
-
-#     # Read each student
-#     for student in students:
-#         result.append(format_student(student))
-#     return result  # Return all students
-
-# # Format student data
-# def format_student(student):
-#     return {
-#         "id": str(student["_id"]),
-#         "name": student["name"],
-#         "email": student["email"],
-#         "course": student["course"]
-#     }
-
 
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -71,7 +7,7 @@ from bson.errors import InvalidId
 
 app = FastAPI()
 
-# Connect to MongoDB 
+# Connect to MongoDB
 client = MongoClient("mongodb://127.0.0.1:27017")
 
 # Select database
@@ -136,6 +72,7 @@ def get_students():
     students = students_collection.find()
 
     result = []
+
     for student in students:
         result.append(format_student(student))
 
@@ -165,6 +102,7 @@ def update_student(student_id: str, student: Student):
         id = ObjectId(student_id)
     except InvalidId:
         raise HTTPException(status_code=400, detail="Invalid student ID")
+
     data = student.model_dump()
 
     result = students_collection.update_one(
