@@ -1,20 +1,11 @@
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
+import mysql.connector
 from pydantic import BaseModel
-from pymongo import MongoClient
-from bson import ObjectId
-from bson.errors import InvalidId
 
+
+# Create FastAPI application
 app = FastAPI()
-
-# Connect to MongoDB
-client = MongoClient("mongodb://127.0.0.1:27017")
-
-# Select database
-db = client["student_db"]
-
-# Select collection
-students_collection = db["students"]
 
 
 # Pydantic model for student data
@@ -24,109 +15,196 @@ class Student(BaseModel):
     course: str
 
 
-# Home API
+# Function to connect to MySQL database
+def get_db_connection():
+    connection = mysql.connector.connect(
+        host="localhost",
+        port=3306,
+        user="root",
+        password="YOUR_MYSQL_PASSWORD",
+        database="student_db"
+    )
+    return connection
+
+
+# 1. HOME API
 @app.get("/")
 def home():
-    return {"message": "FastAPI is working!"}
+    return {
+        "message": "Welcome to FastAPI"
+    }
 
 
-# Check MongoDB connection
+# 2. HEALTH CHECK API
 @app.get("/health")
-def health():
+def health_check():
     try:
-        client.admin.command("ping")
-        return {"message": "MongoDB connected successfully"}
-    except Exception as e:
+        connection = get_db_connection()
+
+        if connection.is_connected():
+            connection.close()
+            return {
+                "status": "success",
+                "message": "MySQL connected successfully"
+            }
+
+        connection.close()
         return {
-            "message": "MongoDB connection failed",
-            "error": str(e)
+            "status": "error",
+            "message": "MySQL connection failed"
+        }
+
+    except mysql.connector.Error as error:
+        return {
+            "status": "error",
+            "message": str(error)
         }
 
 
-# Format MongoDB student data
-def format_student(student):
-    return {
-        "id": str(student["_id"]),
-        "name": student["name"],
-        "email": student["email"],
-        "course": student["course"]
-    }
+# 3. CREATE STUDENT (INSERT)
+@app.post("/students", status_code=201)
+def create_student(student: Student):
 
+    connection = get_db_connection()
+    cursor = connection.cursor()
 
-# CREATE API - Add a student
-@app.post("/students")
-def add_student(student: Student):
-    student_data = student.model_dump()
+    query = """
+        INSERT INTO students (name, email, course)
+        VALUES (%s, %s, %s)
+    """
 
-    result = students_collection.insert_one(student_data)
-
-    return {
-        "message": "Student added successfully",
-        "student_id": str(result.inserted_id)
-    }
-
-
-# READ API - Get all students
-@app.get("/students")
-def get_students():
-    students = students_collection.find()
-
-    result = []
-
-    for student in students:
-        result.append(format_student(student))
-
-    return result
-
-
-# READ API - Get one student by ID
-@app.get("/students/{student_id}")
-def get_student(student_id: str):
-    try:
-        id = ObjectId(student_id)
-    except InvalidId:
-        raise HTTPException(status_code=400, detail="Invalid student ID")
-
-    student = students_collection.find_one({"_id": id})
-
-    if student:
-        return format_student(student)
-
-    raise HTTPException(status_code=404, detail="Student not found")
-
-
-# UPDATE API - Update student details
-@app.put("/students/{student_id}")
-def update_student(student_id: str, student: Student):
-    try:
-        id = ObjectId(student_id)
-    except InvalidId:
-        raise HTTPException(status_code=400, detail="Invalid student ID")
-
-    data = student.model_dump()
-
-    result = students_collection.update_one(
-        {"_id": id},
-        {"$set": data}
+    values = (
+        student.name,
+        student.email,
+        student.course
     )
 
-    if result.matched_count == 0:
-        raise HTTPException(status_code=404, detail="Student not found")
+    cursor.execute(query, values)
 
-    return {"message": "Student updated successfully"}
+    connection.commit()
+
+    student_id = cursor.lastrowid
+
+    cursor.close()
+    connection.close()
+
+    return {
+        "message": "Student created successfully",
+        "student_id": student_id
+    }
 
 
-# DELETE API - Delete a student
+# 4. GET ALL STUDENTS (SELECT)
+@app.get("/students")
+def get_students():
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    query = "SELECT * FROM students"
+
+    cursor.execute(query)
+
+    students = cursor.fetchall()
+
+    cursor.close()
+    connection.close()
+
+    return {
+        "students": students
+    }
+
+
+# 5. GET SINGLE STUDENT BY ID
+@app.get("/students/{student_id}")
+def get_student(student_id: int):
+
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
+
+    query = "SELECT * FROM students WHERE id = %s"
+
+    # A comma makes this a single-element tuple
+    cursor.execute(query, (student_id,))
+
+    student = cursor.fetchone()
+
+    cursor.close()
+    connection.close()
+
+    if student is None:
+        return {
+            "status": "error",
+            "message": "Student not found"
+        }
+
+    return student
+
+
+# 6. UPDATE STUDENT
+@app.put("/students/{student_id}")
+def update_student(student_id: int, student: Student):
+
+    connection = get_db_connection()
+    cursor = connection.cursor()
+
+    query = """
+        UPDATE students
+        SET name = %s, email = %s, course = %s
+        WHERE id = %s
+    """
+
+    values = (
+        student.name,
+        student.email,
+        student.course,
+        student_id
+    )
+
+    cursor.execute(query, values)
+
+    connection.commit()
+
+    updated_rows = cursor.rowcount
+
+    cursor.close()
+    connection.close()
+
+    if updated_rows == 0:
+        return {
+            "status": "error",
+            "message": "Student not found or no changes made"
+        }
+
+    return {
+        "message": "Student updated successfully"
+    }
+
+
+# 7. DELETE STUDENT
 @app.delete("/students/{student_id}")
-def delete_student(student_id: str):
-    try:
-        id = ObjectId(student_id)
-    except InvalidId:
-        raise HTTPException(status_code=400, detail="Invalid student ID")
+def delete_student(student_id: int):
 
-    result = students_collection.delete_one({"_id": id})
+    connection = get_db_connection()
+    cursor = connection.cursor()
 
-    if result.deleted_count == 0:
-        raise HTTPException(status_code=404, detail="Student not found")
+    query = "DELETE FROM students WHERE id = %s"
 
-    return {"message": "Student deleted successfully"}
+    cursor.execute(query, (student_id,))
+
+    connection.commit()
+
+    deleted_rows = cursor.rowcount
+
+    cursor.close()
+    connection.close()
+
+    if deleted_rows == 0:
+        return {
+            "status": "error",
+            "message": "Student not found"
+        }
+
+    return {
+        "message": "Student deleted successfully"
+    }
